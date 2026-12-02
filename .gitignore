@@ -1,0 +1,10 @@
+# Entorno virtual (uv)
+.venv/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Modelos serializados (data/processed/ SÍ se sube, por Git LFS)
+models/
