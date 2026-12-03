@@ -12,7 +12,7 @@ Un **sensor virtual** que estima el **% de sílice del concentrado** (`% Silica 
 ### Objetivos (del E3)
 1. Estimar la sílice de la hora actual con variables de proceso (sensor virtual) y compararlo con la referencia de persistencia.
 2. Horizonte: ¿con cuántas horas de antelación se puede predecir y cómo crece el error?
-3. Comparar modelos **con y sin** `% Iron Concentrate` (sale del mismo análisis de laboratorio que la sílice: usarlo es **fuga de información**).
+3. Medir cuánto mejora *en apariencia* el modelo si le **añadimos** el `% Iron Concentrate` **de la misma hora**. Sale del mismo análisis de laboratorio que la sílice, así que usarlo es ***data leakage***. El modelo principal va **sin** él, y el experimento consiste en añadirlo, no en quitarlo.
 
 Enfoques: regresión (principal), clasificación (alarma por encima de un umbral, priorizando recall) y no supervisado (modos de operación / anomalías).
 
@@ -62,7 +62,8 @@ ejemplos/                     Material de la asignatura (labs, E3, enunciado). S
 ### 3.2 Contrato entre partes (acordarlo y mantenerlo aquí)
 - **Preparación → FE** (`src/preparacion.py`, salidas en `data/processed/`):
   - **Datos de 20 s limpios y marcados**: las 737.453 filas originales (no se borra ninguna), con los tipos correctos y las **columnas de calidad** (ver §4). Sirven para calcular estadísticos dentro de la hora (desviación, mínimo, máximo…).
-  - **Tabla horaria**: una fila por hora (4.097), la media de cada variable de proceso, el objetivo (`NaN` en las horas interpoladas) y las columnas de calidad resumidas por hora.
+  - **Tabla horaria**: una fila por hora (4.097), la media de cada variable de proceso, el objetivo (`NaN` en las horas interpoladas o con el análisis repetido: quedan 3.378 horas con etiqueta real) y las columnas de calidad resumidas por hora.
+  - Columnas de calidad. En los datos de 20 s: `bloque_congelado`, `sin_medir_<variable>` (una por variable de proceso), `silice_interpolada`, `hierro_interpolado` y `fila_en_hora`. En la tabla horaria: `silice_interpolada`, `hierro_interpolado`, `analisis_repetido`, `n_filas`, `pct_bloque_congelado`, `n_sensores_sin_medir`, `horas_desde_cambio_alimentacion` y `tramo`. Están explicadas en la sección 1 del notebook.
 - **FE → Modelos**: la FE **parte de la tabla horaria y la amplía**, no la rehace: le añade columnas (estadísticos dentro de la hora calculados desde los datos de 20 s, retardos, medias móviles, PCA…) unidas por la hora, y guarda la matriz de características en `data/processed/`. Incluye la lista de columnas por grupo (como `GRUPOS` en el Lab 10) para poder elegirlas desde el panel.
 - **Modelos → BentoML/Streamlit**: pipeline completo de sklearn (preprocesado + modelo) guardado con BentoML, con la lista de columnas en los metadatos.
 
@@ -79,15 +80,18 @@ df = pd.read_csv(RUTA, decimal=",", parse_dates=["date"])
 - **Hueco de ~13 días** (de 2017-03-16 a 2017-03-29 12:00): es un corte de la serie, no se rellena.
 - **Unidad de análisis: la hora** (4.097 horas). La sílice es un análisis de laboratorio horario; las ~180 filas de la hora repiten la misma etiqueta.
 
-Hallazgos de calidad verificados sobre el CSV (diciembre 2026). Afectan a **todas** las partes:
+Hallazgos de calidad verificados sobre el CSV (detalle y figuras en las secciones 1 y 2 del notebook). Afectan a **todas** las partes:
 
 | Hallazgo | Dónde | Implicación |
 |---|---|---|
-| **Etiqueta interpolada**: en 310 horas (84 tramos, hasta 27 h seguidas) la sílice cambia dentro de la hora con pendiente constante. No es un análisis real, es una interpolación lineal. `% Iron Concentrate`: 216 horas | Sobre todo abril–mayo y sept. | **Decidido**: se elimina la etiqueta de esas horas (objetivo = `NaN`, no entran ni en entrenamiento ni en evaluación), pero **la fila horaria se conserva** porque los datos de proceso son válidos y borrarla rompería lags y ventanas. Lags del objetivo / "último valor de laboratorio": solo a partir de horas reales (la interpolación **contiene el valor futuro**) |
-| **Bloques congelados del sistema**: las 1.171 "filas duplicadas" son el sistema de adquisición repitiendo la última fila (p. ej. 668 filas el 11-jul 06–10 h, 342 el 13-jul) | Jun–jul | No es un `drop_duplicates`: marcar como dato malo |
-| **Sensores congelados**: `Flotation Column 04/05 Air Flow` no cambian ni un decimal desde el inicio hasta el 2017-04-11 11:00 (~82.800 filas) | Mar–abr | Etiquetar; su desviación global (2,6–3,6) es engañosa |
-| **Alimentación obsoleta**: `% Iron/Silica Feed` se actualiza cada ~9 h (mediana), pero hay un valor que no cambia en 792 h (13-may → 15-jun) | May–jun | Es un "último valor conocido", no una medida instantánea |
-| `Starch Flow` < 100 en ~4.000 filas (mediana ≈ 3.000) | Varios días | ¿Parada real de dosificación o fallo? Investigar, no recortar |
+| **Etiqueta interpolada**: en 310 horas (84 tramos, hasta 27 h seguidas) la sílice cambia dentro de la hora con pendiente constante. No es un análisis real, es una interpolación lineal. `% Iron Concentrate`: 216 horas | Sobre todo abril–mayo | **Decidido**: se elimina la etiqueta de esas horas (objetivo = `NaN`, no entran ni en entrenamiento ni en evaluación), pero **la fila horaria se conserva** porque los datos de proceso son válidos y borrarla rompería lags y ventanas. Lags del objetivo / "último valor de laboratorio": solo a partir de horas reales (la interpolación **contiene el valor futuro**) |
+| **Análisis repetido**: en 409 horas el hierro y la sílice del concentrado repiten exactamente los de la hora anterior (rachas de hasta 72 h). Es el último análisis copiado, sobre todo durante cortes del sistema de datos | Todo el periodo | Mismo tratamiento que las interpoladas (`analisis_repetido`, objetivo `NaN`, fila conservada). Si no se quitan, la persistencia acierta exactamente en esas horas y parece mejor de lo que es |
+| **Bloques congelados del sistema**: las 1.171 "filas duplicadas" son el sistema de adquisición repitiendo la última fila (p. ej. 668 filas el 11-jul 06–10 h, 342 el 13-jul) | Jun–jul | No es un `drop_duplicates`: se marca `bloque_congelado` |
+| **Sensores sin medir**: tramos de ≥ 1 h en los que una variable sigue una recta, ya sea con valor fijo (congelada) o como hueco rellenado con una interpolación lineal. En 133 horas hay ≥ 10 sensores a la vez (cortes del sistema) | Todo el periodo | Se marca `sin_medir_<variable>`. Excluir esas lecturas al calcular estadísticos dentro de la hora |
+| **Aire de las columnas 04 y 05**: sin medir el 36 % del tiempo (100 % en marzo, 78 % en abril, ~50-70 % en agosto y septiembre) | Mar–abr, ago–sep | Recomendación: no usarlas como entradas del modelo |
+| **Alimentación obsoleta**: `% Iron/Silica Feed` se analiza 3 veces al día (01:00, 07:00, 16:00), pero en ~1.300 horas tiene más de 24 h de antigüedad (792 h seguidas del 13-may al 15-jun) | May–jun, jul–ago | Es un "último valor conocido": usar `horas_desde_cambio_alimentacion` |
+| Densidad y pH pegados a su mínimo (1,52 y 8,75) en un 4,6 % y un 1,2 % de las lecturas | Varios | Probable saturación del sensor: el valor real puede ser menor |
+| `Starch Flow` < 100 en ~4.000 lecturas sueltas de 20 s | Varios días | Oscilaciones de la dosificación; se suavizan en la media horaria. No se recortan |
 
 Regla general (Lab 1.0): **etiquetar en lugar de borrar o imputar**, para que la decisión sea reversible y cada parte filtre según lo que necesite.
 
@@ -95,7 +99,7 @@ Regla general (Lab 1.0): **etiquetar en lugar de borrar o imputar**, para que la
 
 - **Partición cronológica** (entrenar con el pasado, evaluar con el futuro). Nunca `train_test_split` aleatorio: en el E3 el R² pasaba de 0,93 (aleatorio + Fe concentrado) a 0,05 (cronológico, solo proceso). Dejar un margen entre train y test si hay ventanas solapadas.
 - **Referencia obligatoria**: persistencia (repetir el último valor de laboratorio conocido). Un modelo que no la mejora no sirve.
-- `% Iron Concentrate` **no es una entrada válida** del modelo final; solo se usa para el objetivo 3 (comparativa con/sin).
+- El `% Iron Concentrate` **de la misma hora no es una entrada válida**; solo se añade en el experimento del objetivo 3. Los de horas anteriores sí son válidos, pero aportan casi lo mismo que la sílice de horas anteriores (la suma de los dos es casi constante), así que no merece la pena incluirlos.
 - Métricas: MAE, RMSE, R² (regresión); recall, F1, matriz de confusión (alarma).
 - Semilla fija en todo lo aleatorio (`random_state=42` salvo acuerdo distinto).
 
@@ -110,7 +114,7 @@ Los notebooks de `ejemplos/` son la referencia de estilo, **tanto del código co
 - Separadores del estilo `# --- 1) Paso ---` en las celdas largas y docstrings breves (una o dos frases) en las funciones de `src/`.
 
 ### Celdas de markdown: como en los labs y en primera persona del plural
-- **Todo en castellano**: markdown, comentarios, títulos y ejes de gráficos, nombres de variables nuevas (`df_horario`, `marcar_congelados`). Las columnas originales del CSV se mantienen tal cual.
+- **Todo en castellano**: markdown, comentarios, títulos y ejes de gráficos, nombres de variables nuevas (`horario`, `marcar_sensores_sin_medir`). Las columnas originales del CSV se mantienen tal cual.
 - **Primera persona del plural** y un lenguaje natural y directo, como el del E3: frases claras, sin rodeos ni tono grandilocuente ("Como vemos, ...", "Por eso decidimos ...", "Es decir, ...").
 - Se usan donde las usan los labs: **antes** de un bloque de código, para decir qué vamos a hacer y por qué; **después**, para explicar **qué significa el resultado** en la planta (no solo describir el gráfico). Si un resultado no necesita comentario, no se fuerza. Pasos numerados (`> 1.`, `> 2.`) en las secciones largas.
 - Proceso explícito: **ver → diagnosticar → decidir → aplicar → documentar**. Cada decisión de limpieza se justifica y se recoge en una tabla resumen.
@@ -150,7 +154,7 @@ Los notebooks de `ejemplos/` son la referencia de estilo, **tanto del código co
 Cada parte apunta aquí lo que quiere ver en Streamlit. Los cálculos los pone quien hace la parte, en `src/`; Álvaro los importa y monta la interfaz (selectores, sliders, gráficos plotly). Al montar algo, marcadlo con `[x]`.
 
 ### Preparación y EDA (Iker)
-- [ ] **Evolución temporal**: elegir una o varias variables y un rango de fechas. Con un interruptor para sombrear u ocultar los tramos marcados como malos (bloques congelados, sensores congelados, horas con sílice interpolada).
+- [ ] **Evolución temporal**: elegir una o varias variables y un rango de fechas. Con un interruptor para sombrear u ocultar los tramos marcados como malos (bloques congelados, sensores sin medir, horas con la sílice interpolada o el análisis repetido).
 - [ ] **Distribución de la sílice** con un slider de umbral que muestre el % de horas por encima (base para la alarma de clasificación).
 - [ ] **Boxplots por mes** de la variable elegida: cambios de régimen a lo largo del periodo (justifican la partición cronológica).
 - [ ] **Mapa de calor de correlaciones**: elegir Pearson o Spearman y el bloque de variables (alimentación, reactivos y pulpa, columnas, calidad).
