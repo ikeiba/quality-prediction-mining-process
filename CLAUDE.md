@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-`src/`, `app/`, `bentoml/` y `models/` están por crear; si se cambia esta estructura, actualizad esta sección. El patrón a seguir es el del [Lab 10](ejemplos/10_lab/): el flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1) y `caracteristicas.py` (parte 3); `docs/` guarda el diseño y el plan de la parte 3. `app/`, `bentoml/` y `models/` están por crear; si se cambia esta estructura, actualizad esta sección. El patrón a seguir es el del [Lab 10](ejemplos/10_lab/): el flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -64,7 +64,12 @@ ejemplos/                     Material de la asignatura (labs, E3, enunciado). S
   - **Datos de 20 s limpios y marcados**: las 737.453 filas originales (no se borra ninguna), con los tipos correctos y las **columnas de calidad** (ver §4). Sirven para calcular estadísticos dentro de la hora (desviación, mínimo, máximo…).
   - **Tabla horaria**: una fila por hora (4.097), la media de cada variable de proceso, el objetivo (`NaN` en las horas interpoladas o con el análisis repetido: quedan 3.378 horas con etiqueta real) y las columnas de calidad resumidas por hora.
   - Columnas de calidad. En los datos de 20 s: `bloque_congelado`, `sin_medir_<variable>` (una por variable de proceso), `silice_interpolada`, `hierro_interpolado` y `fila_en_hora`. En la tabla horaria: `silice_interpolada`, `hierro_interpolado`, `analisis_repetido`, `n_filas`, `pct_bloque_congelado`, `n_sensores_sin_medir`, `horas_desde_cambio_alimentacion` y `tramo`. Están explicadas en la sección 1 del notebook.
-- **FE → Modelos**: la FE **parte de la tabla horaria y la amplía**, no la rehace: le añade columnas (estadísticos dentro de la hora calculados desde los datos de 20 s, retardos, medias móviles, PCA…) unidas por la hora, y guarda la matriz de características en `data/processed/`. Incluye la lista de columnas por grupo (como `GRUPOS` en el Lab 10) para poder elegirlas desde el panel.
+- **FE → Modelos** (`src/caracteristicas.py`, salida `data/processed/caracteristicas.parquet`):
+  - La matriz tiene las 4.097 horas (también las que no tienen análisis real), todas las columnas de la tabla horaria y las nuevas, **sin escalar**. Se carga con `fe.cargar_caracteristicas()`.
+  - Columnas por grupo en `fe.GRUPOS` (alimentación, medias sin limpiar, hora limpia: media y variabilidad, dosificación relativa, medias móviles de 6/12/24 h, laboratorio) y por capa en `fe.CAPAS`. Las de la hora limpia se llaman `<sensor>_media`, `_desv`, `_min`, `_max`; las móviles, `<columna>_movil_<v>h`; las del laboratorio, `silice_analisis_1..3` y `horas_desde_analisis`.
+  - **Selección recomendada**: `fe.SELECCION_RECOMENDADA` = las 4 columnas del laboratorio. Ninguna capa de sensores mejora a los análisis (sección 3 del notebook).
+  - Funciones para los modelos: `fe.objetivo_a_horizonte(df, h)`, `fe.pliegues_validacion(df, h)`, `fe.particion_test(df, h)`, `fe.persistencia(df)`, `fe.transformador_pca()` (paso de pipeline) y `fe.evaluar_capas()` (la vara de medir de la parte 3).
+  - El escalado y el PCA van **dentro del pipeline** y se ajustan solo con el entrenamiento.
 - **Modelos → BentoML/Streamlit**: pipeline completo de sklearn (preprocesado + modelo) guardado con BentoML, con la lista de columnas en los metadatos.
 
 ## 4. Los datos: lo que hay que saber
@@ -97,10 +102,14 @@ Regla general (Lab 1.0): **etiquetar en lugar de borrar o imputar**, para que la
 
 ## 5. Decisiones metodológicas comunes
 
-- **Partición cronológica** (entrenar con el pasado, evaluar con el futuro). Nunca `train_test_split` aleatorio: en el E3 el R² pasaba de 0,93 (aleatorio + Fe concentrado) a 0,05 (cronológico, solo proceso). Dejar un margen entre train y test si hay ventanas solapadas.
-- **Referencia obligatoria**: persistencia (repetir el último valor de laboratorio conocido). Un modelo que no la mejora no sirve.
+- **Partición cronológica** (entrenar con el pasado, evaluar con el futuro). Nunca `train_test_split` aleatorio: en el E3 el R² pasaba de 0,93 (aleatorio + Fe concentrado) a 0,05 (cronológico, solo proceso). **Decidido** (constantes en `src/caracteristicas.py`):
+  - Entrenamiento: marzo–julio. Test: 1-ago → 9-sep, solo para la evaluación final.
+  - Validación: 3 pliegues dentro del entrenamiento (valida mayo, junio y julio entrenando con todo lo anterior).
+  - Se separa por **la hora del objetivo** (*t + h*), con un margen de 24 h tras cada corte en el que no se entrena ni se evalúa.
+- **Retraso del laboratorio**: suponemos que el análisis de una hora se conoce al empezar la siguiente. Ninguna característica de la hora *t* usa información posterior a *t*.
+- **Referencia obligatoria**: persistencia (repetir el último valor de laboratorio conocido). Un modelo que no la mejora no sirve. Segunda referencia: la media del entrenamiento.
 - El `% Iron Concentrate` **de la misma hora no es una entrada válida**; solo se añade en el experimento del objetivo 3. Los de horas anteriores sí son válidos, pero aportan casi lo mismo que la sílice de horas anteriores (la suma de los dos es casi constante), así que no merece la pena incluirlos.
-- Métricas: MAE, RMSE, R² (regresión); recall, F1, matriz de confusión (alarma).
+- Métricas: MAE, RMSE, R² (regresión); recall, F1, matriz de confusión (alarma). **Se decide con el RMSE** (castiga los errores grandes, que son los de los episodios de sílice alta) y se muestran siempre MAE y RMSE.
 - Semilla fija en todo lo aleatorio (`random_state=42` salvo acuerdo distinto).
 
 ## 6. Estilo (tomado de los laboratorios de la asignatura)
@@ -162,7 +171,12 @@ Cada parte apunta aquí lo que quiere ver en Streamlit. Los cálculos los pone q
 - [ ] **Resumen de calidad del dato**: tabla con cada hallazgo, el periodo afectado y el número de horas o filas marcadas.
 
 ### Ingeniería de características (Asier)
-- (pendiente)
+- [ ] **Antes y después de limpiar**: elegir sensor y fechas; lecturas de 20 s con las marcadas en rojo, la media horaria de la parte 1 y la media limpia (`horario`, `datos_20s` y `fe.estadisticos_hora()`).
+- [ ] **Medias móviles**: elegir sensor y ventana (slider 1–48 h, `fe.medias_moviles()`) y verla junto a la sílice.
+- [ ] **ACF y PACF**: slider de *k* máximo, con la banda de significancia (`fe.pacf_horas_reales()`).
+- [ ] **PCA**: elegir grupo de `fe.GRUPOS_PCA`; varianza explicada y mapa de cargas (`fe.transformador_pca()` ajustado con el entrenamiento).
+- [ ] **Error por capa**: casillas para elegir grupos de `fe.GRUPOS` y gráfico de MAE y RMSE frente a la persistencia y la media (`fe.evaluar_capas()`). Debe dejar ver que los sensores no mejoran a los análisis.
+- [ ] **Importancia por permutación**: ranking con barras de error (`fe.importancia_permutacion()`), con los análisis de laboratorio en otro color.
 
 ### Modelos y evaluación (David)
 - (pendiente)
