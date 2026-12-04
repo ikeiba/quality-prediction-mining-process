@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1) y `caracteristicas.py` (parte 3); `docs/` guarda el diseño y el plan de la parte 3. `app/`, `bentoml/` y `models/` están por crear; si se cambia esta estructura, actualizad esta sección. El patrón a seguir es el del [Lab 10](ejemplos/10_lab/): el flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `app/`, `bentoml/` y `models/` están por crear (el modelo de regresión no está en `models/`, sino en el almacén local de BentoML: ver §3.2); si se cambia esta estructura, actualizad esta sección. El patrón a seguir es el del [Lab 10](ejemplos/10_lab/): el flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -70,7 +70,91 @@ En `src/` están `preparacion.py` (parte 1) y `caracteristicas.py` (parte 3); `d
   - **Selección recomendada**: `fe.SELECCION_RECOMENDADA` = las 4 columnas del laboratorio. Ninguna capa de sensores mejora a los análisis (sección 3 del notebook).
   - Funciones para los modelos: `fe.objetivo_a_horizonte(df, h)`, `fe.pliegues_validacion(df, h)`, `fe.particion_test(df, h)`, `fe.persistencia(df)`, `fe.transformador_pca()` (paso de pipeline) y `fe.evaluar_capas()` (la vara de medir de la parte 3).
   - El escalado y el PCA van **dentro del pipeline** y se ajustan solo con el entrenamiento.
-- **Modelos → BentoML/Streamlit**: pipeline completo de sklearn (preprocesado + modelo) guardado con BentoML, con la lista de columnas en los metadatos.
+- **Modelos → BentoML/Streamlit** (`src/modelado.py`, sección 4 del notebook):
+  - **Regresión**: SVR (`C = 1`, `epsilon = 0,3`) con las 4 columnas de `fe.SELECCION_RECOMENDADA`. Pipeline completo de sklearn (relleno con la mediana + escalado + SVR) entrenado de marzo a julio y guardado con `bentoml.sklearn.save_model` como **`silice_regresion`** en el almacén local de BentoML (`~/bentoml/models`, no en el repo). Se carga con `bentoml.sklearn.load_model("silice_regresion:latest")`; sus metadatos llevan `columnas`, `umbral_alarma` (3 %), `corte_alarma` (2,2 %) y el error del test. Test: RMSE 0,73 frente a 0,80 de la persistencia.
+  - El almacén de BentoML es **de cada ordenador**: tras clonar, `uv run python src/modelado.py` vuelve a entrenar y guardar el modelo (unos segundos, mismo resultado) y regenera los modos.
+  - **Modos de operación (clustering)**: HDBSCAN sobre las 17 medias limpias de los sensores. HDBSCAN no predice horas nuevas, así que se guarda el resultado: el modo de cada hora en **`data/processed/modos_operacion.parquet`** (Git LFS; `-1` = ruido). Se carga con `md.cargar_modos()` y se describe con `md.perfil_modos()`.
+  - Constantes elegidas en el notebook: `md.MEJOR_MODELO`, `md.MEJORES_PARAMETROS`, `md.CORTE_ALARMA`, `md.TAMANO_MIN_MODO` y `md.MIN_MUESTRAS_MODO`.
+
+### 3.3 Cómo usar el modelo SVR y los modos de operación (para Álvaro)
+
+**1. Preparar el ordenador (una sola vez, y otra si cambia `src/modelado.py`).** El modelo no está en el repo, hay que generarlo en el almacén de BentoML de cada ordenador:
+
+```bash
+git pull && git lfs pull        # trae src/modelado.py y data/processed/modos_operacion.parquet
+uv sync
+uv run python src/modelado.py   # entrena el SVR (unos segundos) y lo guarda como silice_regresion
+uv run bentoml models list      # debe aparecer silice_regresion
+```
+
+**2. Qué espera y qué devuelve el modelo.**
+- Entrada: un DataFrame con **4 columnas, en este orden**: `silice_analisis_1`, `silice_analisis_2`, `silice_analisis_3` (los tres últimos análisis reales de sílice conocidos, en %, el 1 el más reciente) y `horas_desde_analisis` (horas desde el último, como mucho 24). Pueden ser `NaN`: el pipeline los rellena.
+- Salida: la sílice estimada de la hora actual, en %.
+- Alarma: `prediccion > corte_alarma` (2,2 %). El corte es más bajo que el umbral del 3 % porque el modelo se queda corto en los picos (sección 4.5 del notebook).
+- Metadatos (`ref.info.metadata`): `columnas`, `corte_alarma`, `umbral_alarma`, `modelo`, `parametros` y `test` (MAE, RMSE y R² del test).
+
+**3. Usarlo desde Python o Streamlit:**
+
+```python
+import bentoml
+import pandas as pd
+from src import caracteristicas as fe
+
+ref = bentoml.models.get("silice_regresion:latest")
+modelo = bentoml.sklearn.load_model(ref)
+meta = ref.info.metadata
+
+# Todas las horas del dataset (para gráficos de real frente a predicha)
+df = fe.cargar_caracteristicas()
+prediccion = modelo.predict(df[meta["columnas"]])
+alarma = prediccion > meta["corte_alarma"]
+
+# Una hora introducida a mano (sliders de la app)
+nueva = pd.DataFrame([{"silice_analisis_1": 3.1, "silice_analisis_2": 2.8,
+                       "silice_analisis_3": 2.5, "horas_desde_analisis": 1}])
+modelo.predict(nueva[meta["columnas"]])          # -> 2,83 %: alarma, porque 2,83 > 2,2
+```
+
+Para comparar con la referencia, la persistencia es `fe.persistencia(df)`, y las horas del test salen de `fe.particion_test(df)`.
+
+**4. Servicio de BentoML** (`bentoml/service.py`). Esqueleto probado con `uv run bentoml serve service:SensorSilice`:
+
+```python
+import bentoml
+import pandas as pd
+
+@bentoml.service
+class SensorSilice:
+    modelo_ref = bentoml.models.BentoModel("silice_regresion:latest")
+
+    def __init__(self):
+        # Dentro del servicio, modelo_ref ya es el modelo guardado
+        self.modelo = bentoml.sklearn.load_model(self.modelo_ref)
+        self.meta = self.modelo_ref.info.metadata
+
+    @bentoml.api
+    def predecir(self, silice_analisis_1: float, silice_analisis_2: float,
+                 silice_analisis_3: float, horas_desde_analisis: float) -> dict:
+        X = pd.DataFrame([{"silice_analisis_1": silice_analisis_1, "silice_analisis_2": silice_analisis_2,
+                           "silice_analisis_3": silice_analisis_3, "horas_desde_analisis": horas_desde_analisis}])
+        pred = float(self.modelo.predict(X[self.meta["columnas"]])[0])
+        return {"silice_predicha": pred, "alarma": pred > self.meta["corte_alarma"]}
+```
+
+Petición de ejemplo: `POST /predecir` con `{"silice_analisis_1": 3.1, "silice_analisis_2": 2.8, "silice_analisis_3": 2.5, "horas_desde_analisis": 1}` devuelve `{"silice_predicha": 2.83, "alarma": true}`.
+
+**5. Modos de operación (clustering).** No hay modelo que cargar: HDBSCAN no sabe asignar un modo a horas nuevas, así que se usa el resultado guardado para las horas del dataset:
+
+```python
+from src import caracteristicas as fe, modelado as md
+
+df = fe.cargar_caracteristicas()
+modos = md.cargar_modos()               # Serie con el modo de cada hora (índice = hora; -1 = ruido)
+perfil = md.perfil_modos(df, modos)     # por modo: horas, sílice media, % de horas > 3 % y media de cada sensor
+```
+
+- `modos` tiene 3.915 horas: faltan las de los cortes del sistema (menos del 80 % de los sensores con dato).
+- Para la app: la línea temporal del modo de cada hora, la tabla `perfil` y la sílice por modo. Al interpretarlo, los modos coinciden con épocas del año: son una **asociación** con la sílice, no una causa.
 
 ## 4. Los datos: lo que hay que saber
 
