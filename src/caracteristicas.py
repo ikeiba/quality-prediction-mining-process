@@ -150,11 +150,11 @@ def alimentacion_vigente(horario, max_h=MAX_ANTIGUEDAD_H):
     return nuevas
 
 
-def estadisticos_hora(datos_20s, n_min=N_MIN_LECTURAS):
-    """Media, desviación, mínimo y máximo de cada sensor en cada hora, sin las
+def estadisticos_hora(datos_20s, n_min=N_MIN_LECTURAS, sensores=SENSORES):
+    """Media, desviación, mínimo y máximo de los sensores elegidos en cada hora, sin las
     lecturas marcadas como sin medir ni las de los bloques congelados."""
     partes = []
-    for col in SENSORES:
+    for col in sensores:
         # Quitamos las lecturas que no son medidas reales (las dejamos en NaN)
         marcadas = datos_20s["sin_medir_" + col] | datos_20s["bloque_congelado"]
         reales = datos_20s[col].where(~marcadas)
@@ -321,6 +321,15 @@ def pacf_horas_reales(df, k_max=12, hasta=INICIO_TEST):
         filas.append({"k": k, "pacf": coeficientes[k], "filas": len(datos),
                       "banda": 1.96 / np.sqrt(len(datos))})
     return pd.DataFrame(filas).set_index("k")
+
+
+def acf_pacf_horas_reales(df, k_max=12, hasta=INICIO_TEST):
+    """Compara la ACF y la PACF del entrenamiento con la banda del notebook."""
+    memoria = pacf_horas_reales(df, k_max, hasta)
+    # Conservamos los huecos para que cada retardo corresponda a horas de reloj.
+    silice = df.loc[df.index < hasta, OBJETIVO].asfreq("h")
+    memoria["acf"] = [silice.autocorr(k) for k in memoria.index]
+    return memoria
 
 
 # =============================================================================

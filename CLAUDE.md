@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre el panel de predicción y la pestaña de exploración, que está en `app/exploracion.py`. El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre las pestañas de predicción, exploración (`app/exploracion.py`) e ingeniería de características (`app/ingenieria.py`). El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -254,12 +254,15 @@ Abrimos **Exploración de datos** en Streamlit. Esta pestaña usa los Parquet pr
 - [x] **Resumen de calidad del dato**. Por cada hallazgo mostramos la primera y última hora afectada y el número de horas o lecturas marcadas.
 
 ### Ingeniería de características (Asier)
-- [ ] **Antes y después de limpiar**: elegir sensor y fechas; lecturas de 20 s con las marcadas en rojo, la media horaria de la parte 1 y la media limpia (`horario`, `datos_20s` y `fe.estadisticos_hora()`).
-- [ ] **Medias móviles**: elegir sensor y ventana (slider 1–48 h, `fe.medias_moviles()`) y verla junto a la sílice.
-- [ ] **ACF y PACF**: slider de *k* máximo, con la banda de significancia (`fe.pacf_horas_reales()`).
-- [ ] **PCA**: elegir grupo de `fe.GRUPOS_PCA`; varianza explicada y mapa de cargas (`fe.transformador_pca()` ajustado con el entrenamiento).
-- [ ] **Error por capa**: casillas para elegir grupos de `fe.GRUPOS` y gráfico de MAE y RMSE frente a la persistencia y la media (`fe.evaluar_capas()`). Debe dejar ver que los sensores no mejoran a los análisis.
-- [ ] **Importancia por permutación**: ranking con barras de error (`fe.importancia_permutacion()`), con los análisis de laboratorio en otro color.
+
+Abrimos **Ingeniería de características** en Streamlit. El panel carga la matriz preparada por Asier y usa las funciones de `src/caracteristicas.py`.
+
+- [x] **Antes y después de limpiar**. Elegimos un sensor y unas fechas. Las lecturas de 20 s marcadas se ven en rojo, junto con la media horaria de Iker y la media limpia calculada con `fe.estadisticos_hora()`.
+- [x] **Medias móviles**. Ajustamos la ventana de 1 a 48 h con `fe.medias_moviles()` y comparamos la evolución del sensor con la sílice medida.
+- [x] **ACF y PACF**. Elegimos el retardo máximo y visualizamos la banda aproximada del 95 % siguiendo el notebook (`fe.acf_pacf_horas_reales()`).
+- [x] **PCA**. Elegimos un grupo de `fe.GRUPOS_PCA` y vemos la varianza explicada y el peso de cada sensor. Ajustamos `fe.transformador_pca()` con el periodo de entrenamiento.
+- [x] **Error por capa**. Al pulsar «Comparar capas», `fe.evaluar_capas()` calcula MAE y RMSE para las capas del notebook, el laboratorio solo y la combinación opcional de grupos seleccionados. Comparamos también con la persistencia y la media del entrenamiento.
+- [x] **Importancia por permutación**. Al pulsar «Calcular importancia», `fe.importancia_permutacion()` ordena las entradas según cuánto aumenta el RMSE de LightGBM al desordenarlas. Destacamos las del laboratorio y mostramos la variación entre pliegues.
 
 ### Modelos y evaluación (David)
 - (pendiente)
