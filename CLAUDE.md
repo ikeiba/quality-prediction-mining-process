@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` contiene el panel de predicción. El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre el panel de predicción y la pestaña de exploración, que está en `app/exploracion.py`. El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -243,12 +243,15 @@ uv run streamlit run app/app.py --server.address 127.0.0.1
 Con el entorno activado también se puede ejecutar `streamlit run app/app.py --server.address 127.0.0.1`. El panel se abre en `http://127.0.0.1:8501`. Con el ejemplo que viene cargado esperamos **2,83 %** y la alarma activada.
 
 ### Preparación y EDA (Iker)
-- [ ] **Evolución temporal**: elegir una o varias variables y un rango de fechas. Con un interruptor para sombrear u ocultar los tramos marcados como malos (bloques congelados, sensores sin medir, horas con la sílice interpolada o el análisis repetido).
-- [ ] **Distribución de la sílice** con un slider de umbral que muestre el % de horas por encima (base para la alarma de clasificación).
-- [ ] **Boxplots por mes** de la variable elegida: cambios de régimen a lo largo del periodo (justifican la partición cronológica).
-- [ ] **Mapa de calor de correlaciones**: elegir Pearson o Spearman y el bloque de variables (alimentación, reactivos y pulpa, columnas, calidad).
-- [ ] **Correlación con desfase**: elegir una variable y un slider de k horas (en los dos sentidos) frente a la sílice. Debe dejar ver que la amina *reacciona* a la sílice (lazo de control de los operarios).
-- [ ] **Resumen de calidad del dato**: tabla con cada hallazgo, el periodo afectado y el número de horas o filas marcadas.
+
+Abrimos **Exploración de datos** en Streamlit. Esta pestaña usa los Parquet preparados por Iker y funciona con el panel de Streamlit abierto.
+
+- [x] **Evolución temporal**. Elegimos una o varias variables y un rango de fechas. Podemos sombrear u ocultar las horas con avisos de calidad. Conservamos los huecos en la gráfica.
+- [x] **Distribución de la sílice**. El umbral indica qué porcentaje de horas con análisis real queda por encima. A 3 % son 648 de 3.378 horas (19,2 %). El 15,8 % del notebook sale al dividir por las 4.097 horas registradas.
+- [x] **Diagramas de caja por mes** de la variable elegida para comparar cómo cambia su distribución a lo largo del periodo.
+- [x] **Mapa de correlaciones**. Elegimos Pearson o Spearman y el bloque de variables (alimentación, reactivos y pulpa, columnas o calidad del concentrado).
+- [x] **Correlación con desfase**. Comparamos la sílice en cada hora con la variable hasta `k` horas antes y después. Para la amina, con el rango inicial el máximo aparece en `+3 h`.
+- [x] **Resumen de calidad del dato**. Por cada hallazgo mostramos la primera y última hora afectada y el número de horas o lecturas marcadas.
 
 ### Ingeniería de características (Asier)
 - [ ] **Antes y después de limpiar**: elegir sensor y fechas; lecturas de 20 s con las marcadas en rojo, la media horaria de la parte 1 y la media limpia (`horario`, `datos_20s` y `fe.estadisticos_hora()`).
