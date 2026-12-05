@@ -1,0 +1,9 @@
+service: "service:SensorSilice"
+include:
+  - "service.py"
+python:
+  packages:
+    - bentoml==1.4.40
+    - pandas==3.1.2
+    - pydantic==2.14.4
+    - scikit-learn==1.9.1

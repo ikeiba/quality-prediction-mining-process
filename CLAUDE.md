@@ -42,12 +42,12 @@ data/processed/               Salidas intermedias de cada parte (parquet). Se su
 notebooks/                    Notebook único del proyecto (las partes en orden, ver §3.1)
 src/                          Código compartido (funciones). El notebook y la app usan LO MISMO.
 app/                          Aplicación Streamlit
-bentoml/                      service.py, script de entrenar y guardar el modelo, bentofile
+bentoml/                      service.py y bentofile.yaml para servir y empaquetar el modelo
 models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `app/`, `bentoml/` y `models/` están por crear (el modelo de regresión no está en `models/`, sino en el almacén local de BentoML: ver §3.2); si se cambia esta estructura, actualizad esta sección. El patrón a seguir es el del [Lab 10](ejemplos/10_lab/): el flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` contiene el panel de predicción. El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -117,31 +117,15 @@ modelo.predict(nueva[meta["columnas"]])          # -> 2,83 %: alarma, porque 2,8
 
 Para comparar con la referencia, la persistencia es `fe.persistencia(df)`, y las horas del test salen de `fe.particion_test(df)`.
 
-**4. Servicio de BentoML** (`bentoml/service.py`). Esqueleto probado con `uv run bentoml serve service:SensorSilice`:
+**4. Servicio de BentoML** ([`bentoml/service.py`](bentoml/service.py)). Desde la raíz del repositorio:
 
-```python
-import bentoml
-import pandas as pd
-
-@bentoml.service
-class SensorSilice:
-    modelo_ref = bentoml.models.BentoModel("silice_regresion:latest")
-
-    def __init__(self):
-        # Dentro del servicio, modelo_ref ya es el modelo guardado
-        self.modelo = bentoml.sklearn.load_model(self.modelo_ref)
-        self.meta = self.modelo_ref.info.metadata
-
-    @bentoml.api
-    def predecir(self, silice_analisis_1: float, silice_analisis_2: float,
-                 silice_analisis_3: float, horas_desde_analisis: float) -> dict:
-        X = pd.DataFrame([{"silice_analisis_1": silice_analisis_1, "silice_analisis_2": silice_analisis_2,
-                           "silice_analisis_3": silice_analisis_3, "horas_desde_analisis": horas_desde_analisis}])
-        pred = float(self.modelo.predict(X[self.meta["columnas"]])[0])
-        return {"silice_predicha": pred, "alarma": pred > self.meta["corte_alarma"]}
+```bash
+uv run bentoml serve service:SensorSilice --working-dir bentoml --host 127.0.0.1 --port 3001
 ```
 
-Petición de ejemplo: `POST /predecir` con `{"silice_analisis_1": 3.1, "silice_analisis_2": 2.8, "silice_analisis_3": 2.5, "horas_desde_analisis": 1}` devuelve `{"silice_predicha": 2.83, "alarma": true}`.
+En `http://127.0.0.1:3001` se puede probar `POST /predecir`. Enviamos `{"silice_analisis_1": 3.1, "silice_analisis_2": 2.8, "silice_analisis_3": 2.5, "horas_desde_analisis": 1}` y obtenemos una `silice_predicha` de aproximadamente `2.83` y `alarma: true`. Si un valor falta, lo enviamos como `null` para que lo impute el pipeline.
+
+Para empaquetar el servicio y el modelo con [`bentoml/bentofile.yaml`](bentoml/bentofile.yaml), ejecutamos `uv run bentoml build bentoml`. En Windows se puede añadir `--platform windows` para generar las dependencias de ese sistema.
 
 **5. Modos de operación (clustering).** No hay modelo que cargar: HDBSCAN no sabe asignar un modo a horas nuevas, así que se usa el resultado guardado para las horas del dataset:
 
@@ -245,6 +229,18 @@ Los notebooks de `ejemplos/` son la referencia de estilo, **tanto del código co
 ## 8. Qué debe mostrar la app (peticiones de cada parte a Álvaro)
 
 Cada parte apunta aquí lo que quiere ver en Streamlit. Los cálculos los pone quien hace la parte, en `src/`; Álvaro los importa y monta la interfaz (selectores, sliders, gráficos plotly). Al montar algo, marcadlo con `[x]`.
+
+### Predicción con BentoML
+
+- [x] **Formulario de predicción** con los tres últimos análisis y las horas desde el último. Al pulsar «Predecir sílice», Streamlit envía los cuatro valores a `POST /predecir` y muestra la estimación y el estado de la alarma.
+
+Arrancamos BentoML en una terminal (ver §3.3) y lanzamos el panel en otra, desde la raíz del proyecto.
+
+```bash
+uv run streamlit run app/app.py --server.address 127.0.0.1
+```
+
+Con el entorno activado también se puede ejecutar `streamlit run app/app.py --server.address 127.0.0.1`. El panel se abre en `http://127.0.0.1:8501`. Con el ejemplo que viene cargado esperamos **2,83 %** y la alarma activada.
 
 ### Preparación y EDA (Iker)
 - [ ] **Evolución temporal**: elegir una o varias variables y un rango de fechas. Con un interruptor para sombrear u ocultar los tramos marcados como malos (bloques congelados, sensores sin medir, horas con la sílice interpolada o el análisis repetido).
