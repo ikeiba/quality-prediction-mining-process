@@ -63,8 +63,9 @@ def mostrar_prediccion():
 
 
 st.set_page_config(page_title="Sensor virtual de sílice", layout="wide")
-prediccion, exploracion, ingenieria = st.tabs(
-    ["Predicción", "Exploración de datos", "Ingeniería de características"], key="pestana", on_change="rerun",
+prediccion, exploracion, ingenieria, modelos = st.tabs(
+    ["Predicción", "Exploración de datos", "Ingeniería de características", "Modelos y evaluación"],
+    key="pestana", on_change="rerun",
 )
 
 if prediccion.open:
@@ -78,3 +79,8 @@ if ingenieria.open:
 
     with ingenieria:
         mostrar_ingenieria()
+if modelos.open:
+    from modelos import mostrar_modelos
+
+    with modelos:
+        mostrar_modelos()

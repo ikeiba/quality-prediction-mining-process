@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre las pestañas de predicción, exploración (`app/exploracion.py`) e ingeniería de características (`app/ingenieria.py`). El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre las pestañas de predicción, exploración (`app/exploracion.py`), ingeniería de características (`app/ingenieria.py`) y evaluación (`app/modelos.py`). El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -265,4 +265,10 @@ Abrimos **Ingeniería de características** en Streamlit. El panel carga la matr
 - [x] **Importancia por permutación**. Al pulsar «Calcular importancia», `fe.importancia_permutacion()` ordena las entradas según cuánto aumenta el RMSE de LightGBM al desordenarlas. Destacamos las del laboratorio y mostramos la variación entre pliegues.
 
 ### Modelos y evaluación (David)
-- (pendiente)
+
+Abrimos **Modelos y evaluación** en Streamlit para reproducir los experimentos de la sección 4 del notebook con la matriz de características.
+
+- [x] **Comparativa**. Elegimos entre Ridge, SVR, XGBoost y LightGBM. Al pulsar «Entrenar y comparar», buscamos los parámetros de cada uno con los tres periodos de validación. Comparamos el MAE o el RMSE por mes y en promedio, frente a la persistencia y la media de entrenamiento.
+- [x] **SVR en el test**. Mostramos los errores de agosto y septiembre de 2017, las series real y predicha en las fechas elegidas y la dispersión de todo el test. Podemos desplegar la curva por horas de antelación y el experimento con el hierro de la misma hora para ver la fuga de información.
+- [x] **Alarma**. Probamos distintos cortes en validación. En el test mostramos los errores y aciertos con el corte de 2,2 % fijado para el SVR y con las dos referencias de persistencia del notebook.
+- [x] **Modos de operación**. Filtramos las horas históricas por fecha y modo. Vemos cuándo aparece cada modo, la distribución de sílice y el perfil de sensores con `md.cargar_modos()` y `md.perfil_modos()`.
