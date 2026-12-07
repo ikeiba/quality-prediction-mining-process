@@ -247,7 +247,7 @@ Con el entorno activado también se puede ejecutar `streamlit run app/app.py --s
 Abrimos **Exploración de datos** en Streamlit. Esta pestaña usa los Parquet preparados por Iker y funciona con el panel de Streamlit abierto.
 
 - [x] **Evolución temporal**. Elegimos una o varias variables y un rango de fechas. Podemos sombrear u ocultar las horas con avisos de calidad. Conservamos los huecos en la gráfica.
-- [x] **Distribución de la sílice**. El umbral indica qué porcentaje de horas con análisis real queda por encima. A 3 % son 648 de 3.378 horas (19,2 %). El 15,8 % del notebook sale al dividir por las 4.097 horas registradas.
+- [x] **Distribución de la sílice**. El umbral indica qué porcentaje de horas con análisis real queda por encima. A 3 % son 648 de 3.378 horas (19,2 %), igual que en el apartado 2.1 del notebook.
 - [x] **Diagramas de caja por mes** de la variable elegida para comparar cómo cambia su distribución a lo largo del periodo.
 - [x] **Mapa de correlaciones**. Elegimos Pearson o Spearman y el bloque de variables (alimentación, reactivos y pulpa, columnas o calidad del concentrado).
 - [x] **Correlación con desfase**. Comparamos la sílice en cada hora con la variable hasta `k` horas antes y después. Para la amina, con el rango inicial el máximo aparece en `+3 h`.
