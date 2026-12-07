@@ -8,3 +8,7 @@ __pycache__/
 
 # Modelos serializados (data/processed/ SÍ se sube, por Git LFS)
 models/
+
+# Skills de agentes (copias locales de las de Streamlit, no se suben)
+.claude/skills/
+.agents/

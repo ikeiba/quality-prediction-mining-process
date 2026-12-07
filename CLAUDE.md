@@ -47,7 +47,7 @@ models/                       Modelos serializados. No se suben.
 ejemplos/                     Material de la asignatura (labs, E3, enunciado). Solo lectura.
 ```
 
-En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` abre las pestañas de predicción, exploración (`app/exploracion.py`), ingeniería de características (`app/ingenieria.py`) y evaluación (`app/modelos.py`). El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
+En `src/` están `preparacion.py` (parte 1), `exploracion.py` (cálculos del panel de la parte 2), `caracteristicas.py` (parte 3) y `modelado.py` (parte 4); `docs/` guarda el diseño y el plan de la parte 3. `bentoml/` contiene el servicio y su configuración de empaquetado. `src/modelado.py` entrena y guarda el modelo de regresión en el almacén local de BentoML (ver §3.2). `app/app.py` es el punto de entrada: monta el menú superior con `st.navigation` y una página por archivo en `app/app_pages/` (`inicio.py`, `prediccion.py`, `exploracion.py`, `ingenieria.py` y `modelos.py`). Lo que comparten las páginas (carga de datos en caché, etiquetas, colores por serie y formato de los gráficos) está en `app/comun.py`, y el tema en `app/.streamlit/config.toml`. El flujo del notebook se pasa a funciones (`preparacion.py`, `modelado.py`, …) que importan tanto la app como el script de entrenamiento, con caché en parquet.
 
 ### 3.1 Cómo se trabaja en el notebook
 
@@ -233,6 +233,8 @@ Cada parte apunta aquí lo que quiere ver en Streamlit. Los cálculos los pone q
 ### Predicción con BentoML
 
 - [x] **Formulario de predicción** con los tres últimos análisis y las horas desde el último. Al pulsar «Predecir sílice», Streamlit envía los cuatro valores a `POST /predecir` y muestra la estimación y el estado de la alarma.
+- [x] **Hora del histórico**. Elegimos una hora del test, rellenamos el formulario con sus valores y comparamos la estimación con el análisis real.
+- [x] **Inicio**. Resumen del proyecto: indicadores del SVR en el test, flujo entre las partes y estado del modelo en BentoML y de la API.
 
 Arrancamos BentoML en una terminal (ver §3.3) y lanzamos el panel en otra, desde la raíz del proyecto.
 
@@ -240,11 +242,11 @@ Arrancamos BentoML en una terminal (ver §3.3) y lanzamos el panel en otra, desd
 uv run streamlit run app/app.py --server.address 127.0.0.1
 ```
 
-Con el entorno activado también se puede ejecutar `streamlit run app/app.py --server.address 127.0.0.1`. El panel se abre en `http://127.0.0.1:8501`. Con el ejemplo que viene cargado esperamos **2,83 %** y la alarma activada.
+Con el entorno activado también se puede ejecutar `streamlit run app/app.py --server.address 127.0.0.1`. El panel se abre en `http://127.0.0.1:8501`. Con el ejemplo que viene cargado esperamos **2,83 %** y la alarma activada. Cada página tiene su URL (`/prediccion`, `/exploracion`, `/ingenieria`, `/modelos`).
 
 ### Preparación y EDA (Iker)
 
-Abrimos **Exploración de datos** en Streamlit. Esta pestaña usa los Parquet preparados por Iker y funciona con el panel de Streamlit abierto.
+Abrimos **Exploración de datos** en Streamlit. Esta página usa los Parquet preparados por Iker y funciona con el panel de Streamlit abierto.
 
 - [x] **Evolución temporal**. Elegimos una o varias variables y un rango de fechas. Podemos sombrear u ocultar las horas con avisos de calidad. Conservamos los huecos en la gráfica.
 - [x] **Distribución de la sílice**. El umbral indica qué porcentaje de horas con análisis real queda por encima. A 3 % son 648 de 3.378 horas (19,2 %), igual que en el apartado 2.1 del notebook.
@@ -269,6 +271,6 @@ Abrimos **Ingeniería de características** en Streamlit. El panel carga la matr
 Abrimos **Modelos y evaluación** en Streamlit para reproducir los experimentos de la sección 4 del notebook con la matriz de características.
 
 - [x] **Comparativa**. Elegimos entre Ridge, SVR, XGBoost y LightGBM. Al pulsar «Entrenar y comparar», buscamos los parámetros de cada uno con los tres periodos de validación. Comparamos el MAE o el RMSE por mes y en promedio, frente a la persistencia y la media de entrenamiento.
-- [x] **SVR en el test**. Mostramos los errores de agosto y septiembre de 2017, las series real y predicha en las fechas elegidas y la dispersión de todo el test. Podemos desplegar la curva por horas de antelación y el experimento con el hierro de la misma hora para ver la fuga de información.
+- [x] **SVR en el test**. Mostramos los errores de agosto y septiembre de 2017, las series real y predicha en las fechas elegidas y la dispersión de todo el test. Podemos desplegar la curva por horas de antelación y el experimento con el hierro de la misma hora para ver el *data leakage*.
 - [x] **Alarma**. Probamos distintos cortes en validación. En el test mostramos los errores y aciertos con el corte de 2,2 % fijado para el SVR y con las dos referencias de persistencia del notebook.
 - [x] **Modos de operación**. Filtramos las horas históricas por fecha y modo. Vemos cuándo aparece cada modo, la distribución de sílice y el perfil de sensores con `md.cargar_modos()` y `md.perfil_modos()`.
