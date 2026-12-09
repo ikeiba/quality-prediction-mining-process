@@ -297,6 +297,8 @@ def mostrar_modos():
         fig = px.scatter(horas, x=horas.index, y="Modo", color="Modo", category_orders={"Modo": orden},
                          color_discrete_map=colores_modos(), labels={"date": "Fecha y hora"})
         fig.update_traces(marker=dict(symbol="line-ns", size=9, line_width=2))
+        # El símbolo line-ns solo tiene borde: le damos el color de cada modo para que no salga gris
+        fig.for_each_trace(lambda t: t.update(marker_line_color=t.marker.color))
         st.plotly_chart(estilo(fig, alto=320, leyenda=False), key="david_linea_modos",
                         alt="Modo de operación de cada hora a lo largo del histórico: los modos coinciden con épocas del año.")
         st.caption("Cada marca representa una hora. En «Ruido» aparecen las horas que quedaron fuera de los grupos "
